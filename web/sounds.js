@@ -325,6 +325,16 @@ const SFX = (() => {
       else (REVEALS[cfg.id] || REVEALS.chime).fn(out, t, rank);
       return () => fadeOut(out, 0.3);
     },
+    // Subtle ping for the i-th star: climbs a pentatonic step per star, brighter for rarer pulls.
+    star(cfg, i, rank) {
+      if (!cfg.enabled || !ctx()) return;
+      master.gain.value = cfg.master;
+      const out = bus(cfg.volume);
+      const t = a.currentTime + 0.005, f = pent(i + 5, 523.25);
+      tone(out, t, 0.35, { f, vol: 0.05, att: 0.004 });
+      tone(out, t, 0.18, { type: 'triangle', f: f * 2, vol: 0.012 + rank * 0.003, att: 0.004 });
+      setTimeout(() => out.disconnect(), 600);
+    },
     setMaster(x) { if (master) master.gain.value = x; },
   };
 })();

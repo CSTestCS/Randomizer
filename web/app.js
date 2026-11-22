@@ -33,12 +33,21 @@ function settings() {
   if (au.master === undefined) au.master = 0.8;
   if (au.buildVol === undefined) au.buildVol = 0.8;
   if (au.revealVol === undefined) au.revealVol = 0.9;
+  if (au.starVol === undefined) au.starVol = 0.5;
   if (!au.buildup) au.buildup = 'riser';
   if (!au.reveal) au.reveal = Object.fromEntries(RARITIES.map((r) => [r, 'chime']));
   if (!au.files) au.files = {}; // slot ('buildup' | rarity) -> { file, name }
   return s;
 }
-const weightOf = (rarity) => Math.max(0, Number(settings().weights[rarity]) || 0);
+const globalWeight = (rarity) => Math.max(0, Number(settings().weights[rarity]) || 0);
+// A collection can override the global weights; draws and chances use the open collection's.
+function weightOf(rarity) {
+  const c = view.screen === 'collection' ? getCollection() : null;
+  if (c && c.useWeights && c.weights) return Math.max(0, Number(c.weights[rarity]) || 0);
+  return globalWeight(rarity);
+}
+// Copied category contents, kept in memory so they can be pasted anywhere (even another collection).
+let catClipboard = null;
 
 /* ======================================================================
    Server API
@@ -148,12 +157,24 @@ function toast(msg, ms = 2600) {
   setTimeout(() => t.remove(), ms);
 }
 
+// Turn off browser autofill and keyboard suggestions/autocorrect for typed names.
+function noSuggestions(root) {
+  root.querySelectorAll('form').forEach((f) => f.setAttribute('autocomplete', 'off'));
+  root.querySelectorAll('input[type=text], input:not([type])').forEach((i) => {
+    i.setAttribute('autocomplete', 'off');
+    i.setAttribute('autocorrect', 'off');
+    i.setAttribute('spellcheck', 'false');
+    i.setAttribute('aria-autocomplete', 'none');
+  });
+}
+
 let modalResolve = null;
 function openModal(html, onMount) {
   const wrap = $('#modal');
   const box = $('.modal', wrap);
   box._cleanup && box._cleanup(); box._cleanup = null;
   box.innerHTML = html;
+  noSuggestions(box);
   wrap.classList.remove('hidden');
   return new Promise((resolve) => {
     modalResolve = resolve;
@@ -177,7 +198,7 @@ function promptText(title, label, value = '', okText = 'Save') {
   return openModal(`
     <h2>${esc(title)}</h2>
     <form>
-      <label class="field"><span>${esc(label)}</span><input type="text" name="v" maxlength="120" value="${esc(value)}"></label>
+      <label class="field"><span>${esc(label)}</span><input type="text" name="label" maxlength="120" value="${esc(value)}"></label>
       <div class="actions"><button type="button" class="btn ghost" data-cancel>Cancel</button><button class="btn primary">${esc(okText)}</button></div>
     </form>`, (box, close) => {
     box.querySelector('[data-cancel]').onclick = () => close(null);
@@ -306,7 +327,7 @@ function renderCollection() {
   const drawn = drawnSet();
   const app = $('#app');
 
-  const catsHTML = coll.categories.map((cat) => {
+  const catsHTML = coll.categories.map((cat, ci) => {
     const { map, remaining } = chanceTable(cat);
     const entries = cat.entries.map((e) => {
       const isDrawn = session.noRepeat && drawn.has(e.id);
@@ -323,6 +344,12 @@ function renderCollection() {
         <span class="count">${cat.entries.length} entr${cat.entries.length === 1 ? 'y' : 'ies'}${session.noRepeat ? ` · ${remaining} left` : ''}</span>
         <button class="btn small icon" data-rename-cat="${cat.id}" title="Rename category">✎</button>
         <button class="btn small icon danger" data-delete-cat="${cat.id}" title="Delete category">🗑</button>
+        <span class="btn-pair">
+          <button class="btn small icon" data-move-cat="${cat.id}" data-dir="-1" title="Move up" ${ci === 0 ? 'disabled' : ''}>▲</button>
+          <button class="btn small icon" data-move-cat="${cat.id}" data-dir="1" title="Move down" ${ci === coll.categories.length - 1 ? 'disabled' : ''}>▼</button>
+        </span>
+        <button class="btn small icon" data-copy-cat="${cat.id}" title="Copy this category's entries" ${cat.entries.length ? '' : 'disabled'}>⧉</button>
+        ${catClipboard ? `<button class="btn small paste-btn" data-paste-cat="${cat.id}" title="Paste copied entries into this category">📋 Paste</button>` : ''}
         <div class="spacer"></div>
         <button class="btn small" data-add-entry="${cat.id}">＋ Entry</button>
         <span class="count">Results</span>
@@ -368,8 +395,15 @@ function renderCollection() {
         <label class="switch"><input type="checkbox" id="sound" ${s.sound ? 'checked' : ''}><span class="track"></span><span>Sound</span></label>
         <input type="range" id="masterVol" min="0" max="100" value="${pct(s.audio.master)}" title="Master volume" class="mini-range">
         <div class="spacer"></div>
+        <button class="btn ${coll.useWeights ? 'weights-on' : ''}" data-act="coll-weights" title="Rarity weights for this collection">⚖ ${coll.useWeights ? 'Custom weights' : 'Weights'}</button>
         <button class="btn primary" data-act="add-category">＋ Category</button>
       </div>
+      ${catClipboard ? `<div class="clip-bar">
+        <span>📋 Copied <b>${esc(catClipboard.name)}</b> (${catClipboard.entries.length} entr${catClipboard.entries.length === 1 ? 'y' : 'ies'}) — tap <b>📋 Paste</b> on any category, even in another collection.</span>
+        <div class="spacer"></div>
+        <button class="btn small" data-act="paste-new">＋ Paste as new category</button>
+        <button class="btn small ghost" data-act="clear-clip">✕</button>
+      </div>` : ''}
       <div class="coll-layout">
         <div>${catsHTML || '<div class="empty"><h2 style="margin-bottom:8px">No categories yet</h2>Categories group entries together (e.g. “Weapons”, “Characters”).<br><br><button class="btn primary" data-act="add-category">＋ Add a category</button></div>'}</div>
         <aside class="sidebar">
@@ -424,7 +458,28 @@ function renderCollection() {
       if (await confirmBox('Delete category?', `"${cat.name}" and its ${cat.entries.length} entries will be permanently deleted.`)) {
         coll.categories = coll.categories.filter((c) => c !== cat); saveLibrary(); render();
       }
-    } else if (d.addEntry) editEntry(catOf(d.addEntry), null);
+    } else if (d.moveCat) {
+      const i = coll.categories.findIndex((c) => c.id === d.moveCat), j = i + Number(d.dir);
+      if (j < 0 || j >= coll.categories.length) return;
+      [coll.categories[i], coll.categories[j]] = [coll.categories[j], coll.categories[i]];
+      saveLibrary(); render();
+      const el = app.querySelector(`[data-cat-id="${d.moveCat}"]`);
+      el && el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } else if (d.copyCat) {
+      const cat = catOf(d.copyCat);
+      catClipboard = { name: cat.name, entries: cat.entries.map((e) => ({ ...e })) };
+      toast(`Copied ${cat.entries.length} entr${cat.entries.length === 1 ? 'y' : 'ies'} from “${cat.name}”.`);
+      render();
+    } else if (d.pasteCat) pasteInto(catOf(d.pasteCat));
+    else if (d.act === 'paste-new') {
+      const name = await promptText('Paste as new category', 'Category name', `${catClipboard.name} (copy)`, 'Create');
+      if (!name) return;
+      const cat = { id: uid(), name, entries: catClipboard.entries.map((e) => ({ ...e, id: uid() })) };
+      coll.categories.push(cat); saveLibrary(); render();
+      toast(`Created “${name}” with ${cat.entries.length} entries.`);
+    } else if (d.act === 'clear-clip') { catClipboard = null; render(); }
+    else if (d.act === 'coll-weights') openCollectionWeights(coll);
+    else if (d.addEntry) editEntry(catOf(d.addEntry), null);
     else if (d.editEntry) { const cat = catOf(d.cat); editEntry(cat, cat.entries.find((x) => x.id === d.editEntry)); }
     else if (d.pullCat) {
       const cat = catOf(d.pullCat);
@@ -436,6 +491,66 @@ function renderCollection() {
 }
 const clampCount = (v) => Math.max(1, Math.min(100, Math.floor(Number(v)) || 1));
 
+/* ---------------------------- Copy / paste categories ---------------------------- */
+async function pasteInto(cat) {
+  const clip = catClipboard;
+  if (!clip) return;
+  const existing = new Set(cat.entries.map((e) => e.name.trim().toLowerCase()));
+  const dupes = clip.entries.filter((e) => existing.has(e.name.trim().toLowerCase())).length;
+  const ok = await openModal(`
+    <h2>Paste into “${esc(cat.name)}”?</h2>
+    <p style="color:var(--muted)">Adds ${clip.entries.length} entr${clip.entries.length === 1 ? 'y' : 'ies'} copied from “${esc(clip.name)}” (names, rarities and images). Existing entries are kept.</p>
+    ${dupes ? `<label class="switch"><input type="checkbox" data-skip checked><span class="track"></span><span>Skip ${dupes} entr${dupes === 1 ? 'y' : 'ies'} with a name already in this category</span></label>` : ''}
+    <div class="actions"><button class="btn ghost" data-no>Cancel</button><button class="btn primary" data-yes>📋 Paste</button></div>`,
+  (box, close) => {
+    box.querySelector('[data-no]').onclick = () => close(null);
+    box.querySelector('[data-yes]').onclick = () => close({ skip: !!box.querySelector('[data-skip]')?.checked });
+  });
+  if (!ok) return;
+  const add = clip.entries.filter((e) => !(ok.skip && existing.has(e.name.trim().toLowerCase())));
+  cat.entries.push(...add.map((e) => ({ ...e, id: uid() })));
+  saveLibrary(); render();
+  toast(`Pasted ${add.length} entr${add.length === 1 ? 'y' : 'ies'} into “${cat.name}”.`);
+}
+
+/* ---------------------------- Per-collection weights ---------------------------- */
+function openCollectionWeights(coll) {
+  const draft = { use: !!coll.useWeights, w: { ...Object.fromEntries(RARITIES.map((r) => [r, globalWeight(r)])), ...(coll.weights || {}) } };
+  openModal(`
+    <h2>⚖ Weights for “${esc(coll.name)}”</h2>
+    <label class="switch" style="margin-bottom:10px"><input type="checkbox" data-use ${draft.use ? 'checked' : ''}><span class="track"></span><span>Override the default weights in this collection</span></label>
+    <p class="session-tag" style="margin-top:0">When off, this collection uses the default weights from ⚙ Settings. Percentages are for a category with one entry of each rarity.</p>
+    <div class="weights" data-grid>${RARITIES.map((r) => `<span class="rlabel r-${r}">${RARITY_INFO[r].label}</span>
+      <input type="number" min="0" max="10000" step="any" data-w="${r}" value="${draft.w[r]}" style="width:90px">
+      <span class="pct" data-pct="${r}"></span>`).join('')}</div>
+    <div class="actions"><button class="btn ghost" data-copy-defaults style="margin-right:auto">Copy defaults</button>
+      <button class="btn ghost" data-cancel>Cancel</button><button class="btn primary" data-save>Save</button></div>`,
+  (box, close) => {
+    const grid = box.querySelector('[data-grid]');
+    const refresh = () => {
+      grid.classList.toggle('disabled', !draft.use);
+      grid.querySelectorAll('input').forEach((i) => { i.disabled = !draft.use; });
+      const w = (r) => (draft.use ? Math.max(0, Number(draft.w[r]) || 0) : globalWeight(r));
+      const total = RARITIES.reduce((n, r) => n + w(r), 0);
+      RARITIES.forEach((r) => { box.querySelector(`[data-pct="${r}"]`).textContent = total ? fmtPct((w(r) / total) * 100) : '—'; });
+    };
+    box.querySelector('[data-use]').onchange = (e) => { draft.use = e.target.checked; refresh(); };
+    box.querySelectorAll('[data-w]').forEach((i) => { i.oninput = () => { draft.w[i.dataset.w] = Math.max(0, Number(i.value) || 0); refresh(); }; });
+    box.querySelector('[data-copy-defaults]').onclick = () => {
+      RARITIES.forEach((r) => { draft.w[r] = globalWeight(r); box.querySelector(`[data-w="${r}"]`).value = draft.w[r]; });
+      refresh();
+    };
+    box.querySelector('[data-cancel]').onclick = () => close(null);
+    box.querySelector('[data-save]').onclick = () => {
+      coll.useWeights = draft.use;
+      coll.weights = Object.fromEntries(RARITIES.map((r) => [r, Math.max(0, Number(draft.w[r]) || 0)]));
+      saveLibrary(); close(null); render();
+      toast(draft.use ? 'This collection now uses its own weights.' : 'This collection uses the default weights.');
+    };
+    refresh();
+  });
+}
+
 /* ---------------------------- Entry editor ---------------------------- */
 function editEntry(cat, entry) {
   const isNew = !entry;
@@ -444,7 +559,7 @@ function editEntry(cat, entry) {
   openModal(`
     <h2>${isNew ? 'New entry' : 'Edit entry'} <span class="session-tag">in ${esc(cat.name)}</span></h2>
     <form>
-      <label class="field"><span>Name (required)</span><input type="text" name="name" maxlength="120" value="${esc(draft.name)}"></label>
+      <label class="field"><span>Name (required)</span><input type="text" name="entryTitle" maxlength="120" value="${esc(draft.name)}"></label>
       <div class="field"><span>Rarity</span><div class="rarity-pick">${rarityOpts}</div></div>
       <div class="field"><span>Image (optional)</span>
         <div class="img-pick">
@@ -480,7 +595,7 @@ function editEntry(cat, entry) {
     };
     box.querySelector('form').onsubmit = (e) => {
       e.preventDefault();
-      draft.name = box.querySelector('[name=name]').value.trim();
+      draft.name = box.querySelector('[name=entryTitle]').value.trim();
       draft.rarity = box.querySelector('[name=rarity]:checked').value;
       if (!draft.name) { toast('An entry must have a name.'); return; }
       if (isNew) cat.entries.push(draft);
@@ -507,10 +622,10 @@ const pct = (x) => Math.round(x * 100);
 function openSettings() {
   const s = settings(), au = s.audio;
   const weightRows = () => {
-    const total = RARITIES.reduce((n, r) => n + weightOf(r), 0);
+    const total = RARITIES.reduce((n, r) => n + globalWeight(r), 0);
     return RARITIES.map((r) => `<span class="rlabel r-${r}">${RARITY_INFO[r].label}</span>
       <input type="number" min="0" max="10000" step="any" data-w="${r}" value="${s.weights[r]}" style="width:90px">
-      <span class="pct" data-pct="${r}">${total ? fmtPct((weightOf(r) / total) * 100) : '—'}</span>`).join('');
+      <span class="pct" data-pct="${r}">${total ? fmtPct((globalWeight(r) / total) * 100) : '—'}</span>`).join('');
   };
   const slider = (key, label) => `<label class="vol-row"><span>${label}</span>
     <input type="range" min="0" max="100" value="${pct(au[key])}" data-vol="${key}"><span class="vol-val">${pct(au[key])}%</span></label>`;
@@ -527,6 +642,7 @@ function openSettings() {
     ${slider('master', 'Master volume')}
     ${slider('buildVol', 'Build-up volume')}
     ${slider('revealVol', 'Reveal volume')}
+    ${slider('starVol', 'Star sound')}
     <div class="set-sub">Build-up sound <span class="session-tag">— plays while the orb charges</span></div>
     <div class="snd-row"><span class="session-tag">All rarities</span>${soundSelect('buildup', au.buildup, SFX.BUILDUPS)}
       <button class="btn small icon" data-preview="buildup" title="Preview">▶</button>${customFileUI('buildup')}</div>
@@ -535,8 +651,8 @@ function openSettings() {
       <select data-all><option value="">—</option>${Object.entries(SFX.REVEALS).map(([id, p]) => `<option value="${id}">${esc(p.label)}</option>`).join('')}</select>
       <button class="btn small ghost" data-surprise>🎲 Mix it up</button></div>
     ${revealRows}
-    <h3 class="set-h">🎲 Rarity weights</h3>
-    <p class="session-tag" style="margin-top:0">An entry's chance is its rarity's weight divided by the total weight of all entries in its category. The percentage shown is for a category containing one entry of each rarity.</p>
+    <h3 class="set-h">🎲 Default rarity weights</h3>
+    <p class="session-tag" style="margin-top:0">Used by every collection unless it has its own weights (⚖ Weights in a collection). An entry's chance is its rarity's weight divided by the total weight of all entries in its category. The percentage shown is for a category containing one entry of each rarity.</p>
     <div class="weights">${weightRows()}</div>
     <div class="actions"><button class="btn ghost" data-reset style="margin-right:auto">Reset weights</button><button class="btn primary" data-done>Done</button></div>`,
   (box, close) => {
@@ -593,8 +709,8 @@ function openSettings() {
       };
     });
     const refresh = () => {
-      const total = RARITIES.reduce((n, r) => n + weightOf(r), 0);
-      RARITIES.forEach((r) => { box.querySelector(`[data-pct="${r}"]`).textContent = total ? fmtPct((weightOf(r) / total) * 100) : '—'; });
+      const total = RARITIES.reduce((n, r) => n + globalWeight(r), 0);
+      RARITIES.forEach((r) => { box.querySelector(`[data-pct="${r}"]`).textContent = total ? fmtPct((globalWeight(r) / total) * 100) : '—'; });
     };
     box.querySelectorAll('[data-w]').forEach((inp) => { inp.oninput = () => { s.weights[inp.dataset.w] = Math.max(0, Number(inp.value) || 0); refresh(); }; });
     box.querySelector('[data-reset]').onclick = () => {
@@ -700,6 +816,7 @@ function toggleClaim(r) {
    ====================================================================== */
 function soundCfg(kind, rarity) {
   const s = settings(), au = s.audio;
+  if (kind === 'star') return { enabled: s.sound && au.starVol > 0, master: au.master, volume: au.starVol };
   const slot = kind === 'build' ? 'buildup' : rarity;
   const id = kind === 'build' ? au.buildup : au.reveal[rarity];
   return { enabled: s.sound, master: au.master, volume: kind === 'build' ? au.buildVol : au.revealVol, id, file: au.files[slot]?.file };
@@ -911,6 +1028,11 @@ function reveal() {
     <div class="nm">${esc(r.name)}</div>
     <div class="stars">${Array.from({ length: info.stars }, (_, i) => `<span style="animation-delay:${0.45 + i * 0.13}s">★</span>`).join('')}</div>
     <div class="rl">${info.label}</div>`;
+
+  // A soft ping as each star pops in (timed to the CSS star animation).
+  for (let i = 0; i < info.stars; i++) {
+    G.timers.push(setTimeout(() => SFX.star(soundCfg('star'), i, rank), (0.45 + i * 0.13) * 1000 + 110));
+  }
 
   G.timers.push(setTimeout(() => {
     $('.g-actions', el).classList.remove('hidden');

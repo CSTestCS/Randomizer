@@ -323,3 +323,12 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
   .s-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
   input[type=number] { width: 58px; }
 }
+
+/* Category tools */
+.btn-pair { display: inline-flex; gap: 2px; }
+.paste-btn { border-color: var(--accent2); color: var(--accent2); }
+.clip-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: -6px 0 18px; padding: 10px 14px; border-radius: 12px;
+  background: color-mix(in srgb, var(--accent2) 10%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent2) 45%, transparent); }
+.btn.weights-on { border-color: var(--legendary); color: var(--legendary); }
+.weights.disabled { opacity: .5; }
+@media (max-width: 700px) { .clip-bar { margin-top: -2px; } }

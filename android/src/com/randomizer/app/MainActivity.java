@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
 
     @Override
+    @SuppressWarnings("deprecation")
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         web = new WebView(this);
@@ -44,6 +45,7 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true);
         s.setSupportZoom(false);
         s.setTextZoom(100);
+        s.setSaveFormData(false); // no autofill suggestions for typed names
         s.setUserAgentString(s.getUserAgentString() + " RandomizerAndroid");
 
         web.setWebViewClient(new WebViewClient() {
