@@ -43,6 +43,8 @@ Requires Go 1.24+. Cross-compiles from any OS:
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" -o dist/Randomizer.exe .
 ```
 
+The exe's icon and version info come from `rsrc_windows_amd64.syso`, which `go build` picks up automatically. To change them, edit `winres/app.rc` / `winres/icon.ico` and run `winres/build.sh` (needs `llvm-windres` or MinGW `windres`).
+
 On Linux/macOS, `go run .` starts the same UI at http://127.0.0.1:8765 for development.
 
 Android APK (no Gradle; needs JDK 17+ and the Android SDK with `platforms;android-34` and `build-tools;35.0.0`):

@@ -1,0 +1,30 @@
+// Windows resources for Randomizer.exe. Compiled into rsrc_windows_amd64.syso by winres/build.sh.
+// Constants from winver.h (no Windows SDK headers needed).
+#define VS_VERSION_INFO  1
+#define VOS_NT_WINDOWS32 0x00040004L
+#define VFT_APP          0x00000001L
+
+1 ICON "icon.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     1,1,0,0
+PRODUCTVERSION  1,1,0,0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription",  "Randomizer"
+      VALUE "ProductName",      "Randomizer"
+      VALUE "FileVersion",      "1.1.0.0"
+      VALUE "ProductVersion",   "1.1.0.0"
+      VALUE "OriginalFilename", "Randomizer.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

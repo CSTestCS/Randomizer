@@ -33,6 +33,7 @@ func main() {
 			Title:  "Randomizer",
 			Width:  1280,
 			Height: 820,
+			IconId: 1, // icon resource from winres/app.rc
 			Center: true,
 		},
 	})
