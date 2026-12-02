@@ -362,3 +362,11 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 .cat-add:hover { border-color: var(--accent); color: var(--text); background: #8b7bff12; }
 .cat-add:hover .plus { transform: scale(1.08); }
 .cat-add:active .plus { transform: scale(.95); }
+
+/* Results range (from / to) */
+.range { display: inline-flex; align-items: center; gap: 6px; }
+.range-dash { color: var(--muted); font-size: 12px; }
+/* Permanent entry badge */
+.entry .perm-tag { position: absolute; top: 6px; right: 6px; background: #000b; color: var(--accent2); padding: 1px 7px; border-radius: 6px; font-size: 14px; font-weight: 700; }
+.range input[type=number] { width: 54px; }
+@media (max-width: 700px) { .range input[type=number] { width: 46px; padding: 7px 6px; } .range { gap: 4px; } }

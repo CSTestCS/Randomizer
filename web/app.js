@@ -29,6 +29,7 @@ function settings() {
   if (!s.weights) s.weights = Object.fromEntries(RARITIES.map((r) => [r, RARITY_INFO[r].weight]));
   if (s.sound === undefined) s.sound = true;
   if (s.perCategory === undefined) s.perCategory = 1;
+  if (s.perCategoryMax === undefined || s.perCategoryMax < s.perCategory) s.perCategoryMax = s.perCategory;
   const au = s.audio || (s.audio = {});
   if (au.master === undefined) au.master = 0.8;
   if (au.buildVol === undefined) au.buildVol = 0.8;
@@ -310,10 +311,13 @@ function openCollection(id, restored) {
 const drawnSet = () => new Set(session.drawn);
 
 /* ---------------------------- Collection ---------------------------- */
+// With "No repeats" on, an entry drawn this session is out of the pool, unless it's permanent.
+const isUsedUp = (e, drawn) => session.noRepeat && !e.permanent && drawn.has(e.id);
+
 function chanceTable(cat) {
   // Probability of each entry for a single pull from this category (respecting no-repeat).
-  const excluded = session.noRepeat ? drawnSet() : new Set();
-  const pool = cat.entries.filter((e) => !excluded.has(e.id));
+  const drawn = drawnSet();
+  const pool = cat.entries.filter((e) => !isUsedUp(e, drawn));
   const total = pool.reduce((s, e) => s + weightOf(e.rarity), 0);
   const map = {};
   for (const e of pool) map[e.id] = total > 0 ? (weightOf(e.rarity) / total) * 100 : 0;
@@ -330,9 +334,10 @@ function renderCollection() {
   const catsHTML = coll.categories.map((cat, ci) => {
     const { map, remaining } = chanceTable(cat);
     const entries = cat.entries.map((e) => {
-      const isDrawn = session.noRepeat && drawn.has(e.id);
+      const isDrawn = isUsedUp(e, drawn);
       return `<div class="entry r-${e.rarity} ${isDrawn ? 'drawn' : ''}" data-edit-entry="${e.id}" data-cat="${cat.id}" title="Click to edit">
         ${isDrawn ? '<div class="drawn-tag">drawn</div>' : ''}
+        ${e.permanent ? '<div class="perm-tag" title="Permanent: never removed by No repeats">♾</div>' : ''}
         <div class="thumb">${artHTML(e)}</div>
         <div class="info"><div class="name">${esc(e.name)}</div>
           <div class="sub"><span class="rlabel">${RARITY_INFO[e.rarity].label}</span><span>${isDrawn ? '' : fmtPct(map[e.id])}</span></div></div>
@@ -353,7 +358,7 @@ function renderCollection() {
         <div class="spacer"></div>
         <button class="btn small" data-add-entry="${cat.id}">＋ Entry</button>
         <span class="count">Results</span>
-        <input type="number" min="1" max="100" value="${cat._pullCount || 1}" data-cat-count="${cat.id}" title="How many results to pull from this category">
+        ${rangeInputs(`data-cat-count="${cat.id}"`, `data-cat-max="${cat.id}"`, ...catRange(cat), 'How many results to pull from this category. Set two different numbers for a random amount in that range.')}
         <button class="btn pull small" data-pull-cat="${cat.id}" ${cat.entries.length ? '' : 'disabled'}>✦ Pull</button>
       </div>
       <div class="entries">${entries ? entries + `<button class="entry-add" data-add-entry="${cat.id}" title="Add a new entry to ${esc(cat.name)}"><span class="plus">＋</span><span>Add entry</span></button>` : '<div class="empty">No entries yet. Add one with “＋ Entry”.</div>'}</div>
@@ -384,7 +389,7 @@ function renderCollection() {
       <div class="toolbar">
         <div class="group">
           <span>Per category</span>
-          <input type="number" min="1" max="100" value="${s.perCategory}" id="perCat" title="Results to pull from each category">
+          ${rangeInputs('id="perCat"', 'id="perCatMax"', s.perCategory, s.perCategoryMax, 'Results to pull from each category. Set two different numbers for a random amount (rolled separately for each category).')}
           <button class="btn pull" data-act="pull-all" ${totalEntries ? '' : 'disabled'}>✦ Pull entire collection</button>
         </div>
         <div class="sep"></div>
@@ -423,9 +428,10 @@ function renderCollection() {
   $('#sound').onchange = (e) => { s.sound = e.target.checked; saveLibrary(); };
   $('#masterVol').oninput = (e) => { s.audio.master = e.target.value / 100; SFX.setMaster(s.audio.master); };
   $('#masterVol').onchange = () => saveLibrary();
-  $('#perCat').onchange = (e) => { s.perCategory = clampCount(e.target.value); e.target.value = s.perCategory; saveLibrary(); };
+  wireRange($('#perCat'), $('#perCatMax'), (a, b) => { s.perCategory = a; s.perCategoryMax = b; saveLibrary(); });
   app.querySelectorAll('[data-cat-count]').forEach((inp) => {
-    inp.onchange = () => { const c = coll.categories.find((x) => x.id === inp.dataset.catCount); c._pullCount = clampCount(inp.value); inp.value = c._pullCount; };
+    const c = coll.categories.find((x) => x.id === inp.dataset.catCount);
+    wireRange(inp, app.querySelector(`[data-cat-max="${c.id}"]`), (a, b) => { c._pullCount = a; c._pullMax = b; saveLibrary(); });
   });
 
   app.onclick = async (e) => {
@@ -441,8 +447,8 @@ function renderCollection() {
       const name = await promptText('New category', 'Category name', '', 'Create');
       if (name) { coll.categories.push({ id: uid(), name, entries: [] }); saveLibrary(); render(); }
     } else if (d.act === 'pull-all') {
-      const n = clampCount($('#perCat').value);
-      startPull(coll.categories.filter((c) => c.entries.length).map((c) => ({ cat: c, count: n })), 'Entire collection');
+      const min = clampCount($('#perCat').value), max = Math.max(min, clampCount($('#perCatMax').value));
+      startPull(coll.categories.filter((c) => c.entries.length).map((c) => ({ cat: c, min, max })), 'Entire collection');
     } else if (d.act === 'save-session') saveSessionDialog();
     else if (d.act === 'load-session') openLoadSession(coll.id);
     else if (d.act === 'settings') openSettings();
@@ -483,13 +489,37 @@ function renderCollection() {
     else if (d.editEntry) { const cat = catOf(d.cat); editEntry(cat, cat.entries.find((x) => x.id === d.editEntry)); }
     else if (d.pullCat) {
       const cat = catOf(d.pullCat);
-      const n = clampCount(app.querySelector(`[data-cat-count="${cat.id}"]`).value);
-      cat._pullCount = n;
-      startPull([{ cat, count: n }], cat.name);
+      const min = clampCount(app.querySelector(`[data-cat-count="${cat.id}"]`).value);
+      const max = Math.max(min, clampCount(app.querySelector(`[data-cat-max="${cat.id}"]`).value));
+      cat._pullCount = min; cat._pullMax = max;
+      startPull([{ cat, min, max }], cat.name);
     }
   };
 }
 const clampCount = (v) => Math.max(1, Math.min(100, Math.floor(Number(v)) || 1));
+// A random whole number of results between min and max (inclusive).
+const rollCount = (min, max) => { const lo = Math.min(min, max), hi = Math.max(min, max); return lo + Math.floor(Math.random() * (hi - lo + 1)); };
+// Two linked number inputs ("from" and "to"): keeps from <= to when either changes.
+function rangeInputs(minAttrs, maxAttrs, min, max, title) {
+  return `<span class="range" title="${title}">
+    <input type="number" min="1" max="100" value="${min}" ${minAttrs} aria-label="Fewest results">
+    <span class="range-dash">to</span>
+    <input type="number" min="1" max="100" value="${max}" ${maxAttrs} aria-label="Most results">
+  </span>`;
+}
+function wireRange(minEl, maxEl, save) {
+  minEl.onchange = () => {
+    const a = clampCount(minEl.value); minEl.value = a;
+    if (clampCount(maxEl.value) < a) maxEl.value = a;
+    save(a, clampCount(maxEl.value));
+  };
+  maxEl.onchange = () => {
+    const b = clampCount(maxEl.value); maxEl.value = b;
+    if (clampCount(minEl.value) > b) minEl.value = b;
+    save(clampCount(minEl.value), b);
+  };
+}
+const catRange = (cat) => { const a = cat._pullCount || 1; return [a, Math.max(a, cat._pullMax || a)]; };
 
 /* ---------------------------- Copy / paste categories ---------------------------- */
 async function pasteInto(cat) {
@@ -561,6 +591,10 @@ function editEntry(cat, entry) {
     <form>
       <label class="field"><span>Name (required)</span><input type="text" name="entryTitle" maxlength="120" value="${esc(draft.name)}"></label>
       <div class="field"><span>Rarity</span><div class="rarity-pick">${rarityOpts}</div></div>
+      <div class="field"><span>No repeats</span>
+        <label class="switch"><input type="checkbox" name="permanent" ${draft.permanent ? 'checked' : ''}><span class="track"></span>
+          <span>♾ Permanent <span class="session-tag">— can still be drawn again when “No repeats” is on</span></span></label>
+      </div>
       <div class="field"><span>Image (optional)</span>
         <div class="img-pick">
           <div class="preview"></div>
@@ -597,6 +631,7 @@ function editEntry(cat, entry) {
       e.preventDefault();
       draft.name = box.querySelector('[name=entryTitle]').value.trim();
       draft.rarity = box.querySelector('[name=rarity]:checked').value;
+      draft.permanent = box.querySelector('[name=permanent]').checked;
       if (!draft.name) { toast('An entry must have a name.'); return; }
       if (isNew) cat.entries.push(draft);
       else Object.assign(entry, draft);
@@ -785,17 +820,19 @@ function weightedPick(pool) {
   return pool[pool.length - 1];
 }
 
-// plan: [{cat, count}] -> list of result objects
+// plan: [{cat, min, max}] -> list of result objects (each category rolls its own count in min..max)
 function drawResults(plan) {
   const results = [];
   let shortfall = 0;
-  const excluded = session.noRepeat ? drawnSet() : new Set();
-  for (const { cat, count } of plan) {
+  const drawn = drawnSet();
+  for (const { cat, min, max } of plan) {
+    const count = rollCount(min, max);
     for (let i = 0; i < count; i++) {
-      const pool = cat.entries.filter((e) => !excluded.has(e.id) && (weightOf(e.rarity) > 0 || cat.entries.every((x) => weightOf(x.rarity) === 0)));
+      const pool = cat.entries.filter((e) => !isUsedUp(e, drawn) && (weightOf(e.rarity) > 0 || cat.entries.every((x) => weightOf(x.rarity) === 0)));
       if (!pool.length) { shortfall += count - i; break; }
       const e = weightedPick(pool);
-      if (session.noRepeat) { excluded.add(e.id); session.drawn.push(e.id); }
+      // Permanent entries stay in the pool, so they're never recorded as drawn.
+      if (session.noRepeat && !e.permanent) { drawn.add(e.id); session.drawn.push(e.id); }
       results.push({
         uid: uid(), entryId: e.id, categoryId: cat.id, categoryName: cat.name,
         name: e.name, rarity: e.rarity, image: e.image || null, thumb: e.thumb || null,
@@ -1114,7 +1151,7 @@ function showSummary() {
       sm.classList.add('hidden');
       // Re-resolve categories in case they changed.
       const coll = getCollection();
-      const plan = G.plan.map((p) => ({ cat: coll.categories.find((c) => c.id === p.cat.id), count: p.count })).filter((p) => p.cat && p.cat.entries.length);
+      const plan = G.plan.map((p) => ({ ...p, cat: coll.categories.find((c) => c.id === p.cat.id) })).filter((p) => p.cat && p.cat.entries.length);
       startPull(plan, G.title);
     }
   };

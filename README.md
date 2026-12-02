@@ -14,10 +14,11 @@ Requires Windows 10/11 with the Microsoft Edge WebView2 Runtime, which is alread
 - **Organizing categories:** ▲ / ▼ move a category up or down. ⧉ copies a category's entries; then **📋 Paste** on any category (in any collection) adds them there, optionally skipping names that already exist, or **Paste as new category** creates a copy.
 - **Rarity** sets how likely an entry is to be drawn. Default weights: Common 60, Uncommon 25, Rare 10, Legendary 4, Exotic 1. An entry's chance is its weight divided by the total weight of the entries in its category; each entry card shows its current chance. You can change the default weights under ⚙ Settings, and give a single collection its own weights with **⚖ Weights** in that collection.
 - **Pulling**
+  - **Results ranges:** both *Per category* and each category's *Results* take two numbers (from / to). Set them differently and each pull rolls a random amount in that range; the whole-collection pull rolls separately for each category.
   - **Pull entire collection** draws *Per category* results from every category, reveals them one at a time, then shows a results page.
   - **Pull** on a category draws however many *Results* you set for that category.
   - During a reveal: click / Space / Enter to reveal or go to the next result, **C** to claim, Esc to skip to the results page.
-- **No repeats** stops an entry from being drawn more than once in the current session. Turning it on or off resets the list of drawn entries, and so does reopening the collection.
+- **No repeats** stops an entry from being drawn more than once in the current session. Entries marked **♾ Permanent** (in the entry editor) are exempt: they can always be drawn again. Turning it on or off resets the list of drawn entries, and so does reopening the collection.
 - **Claim** any result (during the reveal or on the results page) to keep it in the ★ Claimed panel while you keep pulling.
 - **Sound** (⚙ Settings): master, build-up, reveal and star-ping volume sliders (master is also in the collection toolbar). Pick from 10 build-up sounds and 11 reveal sounds — each one scales up for rarer pulls — choose a different reveal sound per rarity, or use your own audio file (mp3, wav, ogg, m4a, …) for any of them. ▶ previews a sound.
 - **Images** are downscaled when added (1024px for reveals, 320px thumbnails), so large HD images don't slow the app down. Images added with older versions are converted automatically on first launch.
