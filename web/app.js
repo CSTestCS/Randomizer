@@ -356,7 +356,7 @@ function renderCollection() {
         <input type="number" min="1" max="100" value="${cat._pullCount || 1}" data-cat-count="${cat.id}" title="How many results to pull from this category">
         <button class="btn pull small" data-pull-cat="${cat.id}" ${cat.entries.length ? '' : 'disabled'}>✦ Pull</button>
       </div>
-      <div class="entries">${entries || '<div class="empty">No entries yet. Add one with “＋ Entry”.</div>'}</div>
+      <div class="entries">${entries ? entries + `<button class="entry-add" data-add-entry="${cat.id}" title="Add a new entry to ${esc(cat.name)}"><span class="plus">＋</span><span>Add entry</span></button>` : '<div class="empty">No entries yet. Add one with “＋ Entry”.</div>'}</div>
     </section>`;
   }).join('');
 
