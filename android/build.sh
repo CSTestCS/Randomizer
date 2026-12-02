@@ -9,8 +9,8 @@ BT="$SDK/build-tools/35.0.0"
 JAR="$SDK/platforms/android-34/android.jar"
 KEYSTORE="${KEYSTORE:-release.keystore}"
 KS_PASS="${KS_PASS:-randomizer}"
-VERSION_CODE="${VERSION_CODE:-3}"
-VERSION_NAME="${VERSION_NAME:-1.2}"
+VERSION_CODE="${VERSION_CODE:-4}"
+VERSION_NAME="${VERSION_NAME:-1.3}"
 OUT=build
 rm -rf "$OUT" && mkdir -p "$OUT/classes" "$OUT/assets/web" "$OUT/gen" "$OUT/dex"
 

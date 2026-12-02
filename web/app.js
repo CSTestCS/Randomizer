@@ -405,7 +405,7 @@ function renderCollection() {
         <button class="btn small ghost" data-act="clear-clip">✕</button>
       </div>` : ''}
       <div class="coll-layout">
-        <div>${catsHTML || '<div class="empty"><h2 style="margin-bottom:8px">No categories yet</h2>Categories group entries together (e.g. “Weapons”, “Characters”).<br><br><button class="btn primary" data-act="add-category">＋ Add a category</button></div>'}</div>
+        <div>${catsHTML ? catsHTML + '<button class="cat-add" data-act="add-category" title="Add a new category to the end of the list"><span class="plus">＋</span><span>Add a category</span></button>' : '<div class="empty"><h2 style="margin-bottom:8px">No categories yet</h2>Categories group entries together (e.g. “Weapons”, “Characters”).<br><br><button class="btn primary" data-act="add-category">＋ Add a category</button></div>'}</div>
         <aside class="sidebar">
           <div class="sidebar-head"><h2>★ Claimed</h2><span class="session-tag">${session.claimed.length}</span><div class="spacer"></div>
             ${session.claimed.length ? '<button class="btn small ghost" data-act="clear-claimed">Clear</button>' : ''}</div>
